@@ -15,7 +15,7 @@ import warp as wp
 from newton import Contacts, Model, State
 from newton.solvers import SolverMuJoCo
 
-from .newton_solver import NewtonSolver, solver_kwargs
+from .newton_solver import NewtonSolver, solver_kwargs, tasks_enabled
 
 if TYPE_CHECKING:
     from .mjwarp_solver_cfg import MJWarpSolverCfg
@@ -92,6 +92,17 @@ class MJWarpSolver(NewtonSolver):
         if deterministic:
             kwargs["disable_sensors"] = True
         return self.solver_class(model, **kwargs)
+
+    def step(self, state_in, state_out, control, contacts, dt, *, observables=None) -> None:
+        """Advance one substep. With ``mjwarp`` in ``ISAACLAB_TASK_GROUPS``, three stages of mujoco_warp's step are
+        recorded as tasks of a Warp task group (see :mod:`.mjwarp_tasks`)."""
+        if tasks_enabled("mjwarp", self.native.model.device) and not getattr(self.native, "_use_speculative_contacts", False):
+            from . import mjwarp_tasks
+
+            with mjwarp_tasks.installed(self.native):
+                super().step(state_in, state_out, control, contacts, dt, observables=observables)
+        else:
+            super().step(state_in, state_out, control, contacts, dt, observables=observables)
 
     def supports_capture(self) -> bool:
         return not self.cfg.use_mujoco_cpu

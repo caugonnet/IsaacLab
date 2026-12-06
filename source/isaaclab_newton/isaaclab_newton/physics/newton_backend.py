@@ -35,6 +35,7 @@ from isaaclab_newton.renderers.visual_material import VisualMaterialWriter
 from .newton_builder_cfg import NewtonBuilderCfg
 from .newton_collision_cfg import NewtonCollisionPipelineCfg
 from .newton_manager_cfg import NewtonCfg
+from .newton_solver import tasks_enabled
 
 if TYPE_CHECKING:
     from isaaclab.actuators.newton import NewtonActuatorAdapter
@@ -1001,6 +1002,16 @@ class NewtonBackend:
 
     def _update_sensors(self) -> None:
         """Push the current state to IMU and contact sensors."""
+        if tasks_enabled("sensors", self.device):
+            # Each sensor reads the state and writes its own buffers: one task per sensor.
+            with wp.ScopedDevice(self.device), wp.ScopedTaskGroup():
+                for sensor in self.imu_sensors:
+                    with wp.ScopedTask():
+                        sensor.update(self.state_0)
+                for sensor in (self.contact_sensors or {}).values():
+                    with wp.ScopedTask():
+                        sensor.update(self.state_0, self.contacts, observables=self.contact_observables)
+            return
         for sensor in self.imu_sensors:
             sensor.update(self.state_0, observables=self.solver_observables)
         if self.contact_sensors:
@@ -1047,7 +1058,15 @@ def capture_graph(device: wp.DeviceLike, fn: Callable[[], None], *, relaxed: boo
         mode = wp.CaptureMode.RELAXED
     with _paused_gc(), wp.ScopedStream(stream), follow:
         with wp.ScopedCapture(stream=stream, capture_mode=mode) as capture:
-            fn()
+            with contextlib.ExitStack() as stack:
+                if tasks_enabled("capture", device):
+                    # Experimental: a task group open around everything that is recorded. The recording is one task
+                    # of it: work issued by a group itself is ordered with none of its tasks, and code written with
+                    # tasks that does not open a group of its own must run in place.
+                    stack.enter_context(wp.ScopedDevice(device))
+                    stack.enter_context(wp.ScopedTaskGroup())
+                    stack.enter_context(wp.ScopedTask())
+                fn()
     return capture.graph
 
 

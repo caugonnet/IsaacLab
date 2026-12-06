@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import inspect
+import os
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -19,6 +20,14 @@ from isaaclab.utils import to_dict
 
 if TYPE_CHECKING:
     from .newton_manager_cfg import NewtonSolverCfg
+
+
+def tasks_enabled(what: str, device: wp.DeviceLike = None) -> bool:
+    """Whether ``what`` is listed in ``ISAACLAB_TASK_GROUPS`` (comma-separated, or ``all``) and the device is
+    recording a graph: the parts of the step that are then recorded as tasks of a :class:`warp.ScopedTaskGroup`."""
+    wanted = os.environ.get("ISAACLAB_TASK_GROUPS", "").split(",")
+    device = wp.get_device(device)
+    return (what in wanted or "all" in wanted) and device.is_cuda and device.stream.is_capturing
 
 
 def solver_kwargs(solver_cls: type, cfg: Any, mode: wp.DeterministicMode) -> dict:

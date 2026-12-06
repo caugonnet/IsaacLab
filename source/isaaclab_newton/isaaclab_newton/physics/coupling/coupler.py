@@ -28,7 +28,7 @@ from isaaclab.utils.string import resolve_matching_names
 from ..mpm_solver_cfg import MPMSolverCfg
 from ..newton_collision_cfg import NewtonCollisionPipelineCfg
 from ..newton_manager_cfg import NewtonSolverCfg
-from ..newton_solver import NewtonSolver, solver_kwargs
+from ..newton_solver import NewtonSolver, solver_kwargs, tasks_enabled
 from .coupler_cfg import (
     CouplerAdmmCfg,
     CouplerCfg,
@@ -378,6 +378,16 @@ class CouplerSolver(NewtonSolver):
                 solver.reset(state, world_mask=None, flags=0)
                 return
         solver.reset(state, world_mask=world_mask, flags=0)
+
+    def step(self, state_in, state_out, control, contacts, dt, *, observables=None) -> None:
+        """Advance one substep. A coupled solver that puts all its work in tasks (``records_tasks``) is stepped in
+        a Warp task group, so that its entries can overlap (``coupler`` in ``ISAACLAB_TASK_GROUPS``)."""
+        device = self.native.model.device
+        if getattr(self.native, "records_tasks", False) and tasks_enabled("coupler", device):
+            with wp.ScopedDevice(device), wp.ScopedTaskGroup():
+                super().step(state_in, state_out, control, contacts, dt, observables=observables)
+        else:
+            super().step(state_in, state_out, control, contacts, dt, observables=observables)
 
     def check_step(self, captured: bool, debug: bool) -> None:
         """Raise asynchronous failures, and log diagnostics, of every entry's solver."""
