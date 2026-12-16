@@ -22,6 +22,7 @@ import contextlib
 import os
 
 import warp as wp
+import warp.tasks as wt
 
 
 class MjwForkShim:
@@ -44,10 +45,10 @@ class MjwForkShim:
         forward.check_discrete(m)
         mjw.fwd_kinematics(m, d)
         eq_com_vel = forward.needs_eq_com_vel(m)  # connect/weld rows read cvel and cdof_dot
-        cvel = wp.TaskToken()
+        cvel = wt.Token()
 
         def con():
-            with wp.ScopedTask(cvel.rw()):
+            with wt.Task(cvel.rw()):
                 if m.opt.run_collision_detection:
                     mjw.collision(m, d)
                 if eq_com_vel:
@@ -61,15 +62,15 @@ class MjwForkShim:
                 )
 
         def mass():
-            with wp.ScopedTask():
+            with wt.Task():
                 smooth.crb(m, d)
                 smooth.tendon_armature(m, d)
 
-        with wp.ScopedTaskGroup():
+        with wt.TaskGroup():
             # MJW_FORK_ORDER=natural records the chains in program order (mass first) instead of con first
             for part in (mass, con) if os.environ.get("MJW_FORK_ORDER") == "natural" else (con, mass):
                 part()
-            with wp.ScopedTask(cvel.rw()):
+            with wt.Task(cvel.rw()):
                 smooth.transmission(m, d)
                 mjw.fwd_velocity(m, d, skip_com_vel=eq_com_vel)
                 mjw.fwd_actuation(m, d)

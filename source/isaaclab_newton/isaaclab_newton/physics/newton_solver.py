@@ -18,15 +18,22 @@ from newton.solvers import SolverBase
 
 from isaaclab.utils import to_dict
 
+try:
+    import warp.tasks as wt
+except ModuleNotFoundError as exc:
+    if exc.name != "warp.tasks":
+        raise
+    wt = None
+
 if TYPE_CHECKING:
     from .newton_manager_cfg import NewtonSolverCfg
 
 
 def tasks_enabled(what: str, device: wp.DeviceLike = None) -> bool:
     """Whether ``what`` is listed in ``ISAACLAB_TASK_GROUPS`` (comma-separated, or ``all``) and the device is
-    recording a graph: the parts of the step that are then recorded as tasks of a :class:`warp.ScopedTaskGroup`."""
+    recording a graph: the parts of the step that are then recorded as tasks of a :class:`warp.tasks.TaskGroup`."""
     wanted = os.environ.get("ISAACLAB_TASK_GROUPS", "").split(",")
-    if (what not in wanted and "all" not in wanted) or not hasattr(wp, "ScopedTaskGroup"):
+    if (what not in wanted and "all" not in wanted) or wt is None:
         return False
     device = wp.get_device(device)
     if not device.is_cuda or not device.stream.is_capturing:

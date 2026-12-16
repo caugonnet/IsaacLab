@@ -35,7 +35,7 @@ from isaaclab_newton.renderers.visual_material import VisualMaterialWriter
 from .newton_builder_cfg import NewtonBuilderCfg
 from .newton_collision_cfg import NewtonCollisionPipelineCfg
 from .newton_manager_cfg import NewtonCfg
-from .newton_solver import tasks_enabled
+from .newton_solver import tasks_enabled, wt
 
 if TYPE_CHECKING:
     from isaaclab.actuators.newton import NewtonActuatorAdapter
@@ -1015,12 +1015,12 @@ class NewtonBackend:
         """Push the current state to IMU and contact sensors."""
         if tasks_enabled("sensors", self.device):
             # Each sensor reads the state and writes its own buffers: one task per sensor.
-            with wp.ScopedDevice(self.device), wp.ScopedTaskGroup():
+            with wp.ScopedDevice(self.device), wt.TaskGroup():
                 for sensor in self.imu_sensors:
-                    with wp.ScopedTask():
+                    with wt.Task():
                         sensor.update(self.state_0, observables=self.solver_observables)
                 for sensor in (self.contact_sensors or {}).values():
-                    with wp.ScopedTask():
+                    with wt.Task():
                         sensor.update(self.state_0, self.contacts, observables=self.contact_observables)
             return
         for sensor in self.imu_sensors:
@@ -1064,7 +1064,7 @@ def capture_graph(device: wp.DeviceLike, fn: Callable[[], None]) -> wp.Graph:
         with wp.ScopedCapture(stream=stream) as capture:
             if tasks_enabled("capture", device):
                 # Exercise nesting by recording the whole step as a single outer task.
-                with wp.ScopedDevice(device), wp.ScopedTaskGroup(), wp.ScopedTask():
+                with wp.ScopedDevice(device), wt.TaskGroup(), wt.Task():
                     fn()
             else:
                 fn()

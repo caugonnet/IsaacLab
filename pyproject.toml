@@ -87,7 +87,7 @@ dependencies = [
     "rsl-rl-lib-extras==6.1.0.0",
     "gitpython>=3.2.1",  # used by RL training and experiment logging
     # ----- newton (default physics engine) -----
-    "newton[sim] @ git+https://github.com/caugonnet/newton.git@cc768023fedf29f597009604612a73ef5db1101c",
+    "newton[sim] @ git+https://github.com/caugonnet/newton.git@ef01669ad42b5de3fdae95ff9a1a5b25a00710a7",
     # Import and mesh-processing packages used by Newton, including the ones that honoring
     # USD-authored ``physics:approximation`` requires. Keep these explicit instead of selecting
     # newton[importers], whose standalone USD dependency would overlap with usd-exchange.
@@ -435,8 +435,8 @@ override-dependencies = [
     # Isaac Sim 6.2 pins MuJoCo and MuJoCo Warp 3.12; align them with Newton 4.1.
     "mujoco~=4.1.0",
     "mujoco-warp~=4.1.0",
-    "newton[sim] @ git+https://github.com/caugonnet/newton.git@cc768023fedf29f597009604612a73ef5db1101c ; extra != 'optix'",
-    "newton[sim,optix] @ git+https://github.com/caugonnet/newton.git@cc768023fedf29f597009604612a73ef5db1101c ; extra == 'optix'",
+    "newton[sim] @ git+https://github.com/caugonnet/newton.git@ef01669ad42b5de3fdae95ff9a1a5b25a00710a7 ; extra != 'optix'",
+    "newton[sim,optix] @ git+https://github.com/caugonnet/newton.git@ef01669ad42b5de3fdae95ff9a1a5b25a00710a7 ; extra == 'optix'",
     # Force the Newton-matched schemas over isaacsim's ==0.2.0 pin.
     "newton-usd-schemas>=0.9.0",
     # isaacsim-asset-isolated and isaacsim-robot-schema 6.2 pin usd-exchange ==2.3.0.

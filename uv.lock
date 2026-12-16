@@ -22,8 +22,8 @@ overrides = [
     { name = "mujoco", specifier = "~=4.1.0" },
     { name = "mujoco-usd-converter", specifier = "==0.11.0" },
     { name = "mujoco-warp", specifier = "~=4.1.0" },
-    { name = "newton", extras = ["sim"], marker = "extra != 'optix'", git = "https://github.com/caugonnet/newton.git?rev=cc768023fedf29f597009604612a73ef5db1101c" },
-    { name = "newton", extras = ["sim", "optix"], marker = "extra == 'optix'", git = "https://github.com/caugonnet/newton.git?rev=cc768023fedf29f597009604612a73ef5db1101c" },
+    { name = "newton", extras = ["sim"], marker = "extra != 'optix'", git = "https://github.com/caugonnet/newton.git?rev=ef01669ad42b5de3fdae95ff9a1a5b25a00710a7" },
+    { name = "newton", extras = ["sim", "optix"], marker = "extra == 'optix'", git = "https://github.com/caugonnet/newton.git?rev=ef01669ad42b5de3fdae95ff9a1a5b25a00710a7" },
     { name = "newton-usd-schemas", specifier = ">=0.9.0" },
     { name = "numpy", specifier = ">=2" },
     { name = "packaging", specifier = ">=26.3,<27" },
@@ -1948,7 +1948,7 @@ requires-dist = [
     { name = "moviepy", marker = "extra == 'video'", specifier = ">=1.0.3,<2.0.0.dev0" },
     { name = "myst-parser", marker = "extra == 'dev'" },
     { name = "newton", extras = ["optix"], marker = "extra == 'optix'" },
-    { name = "newton", extras = ["sim"], git = "https://github.com/caugonnet/newton.git?rev=cc768023fedf29f597009604612a73ef5db1101c" },
+    { name = "newton", extras = ["sim"], git = "https://github.com/caugonnet/newton.git?rev=ef01669ad42b5de3fdae95ff9a1a5b25a00710a7" },
     { name = "newton-neural", marker = "extra == 'newton-neural'", specifier = "==0.1.0rc1", index = "https://pypi.org/simple" },
     { name = "newton-usd-schemas", specifier = ">=0.9.0" },
     { name = "numba", specifier = ">=0.63.1" },
@@ -2934,7 +2934,7 @@ wheels = [
 [[package]]
 name = "newton"
 version = "1.10.0.dev0"
-source = { git = "https://github.com/caugonnet/newton.git?rev=cc768023fedf29f597009604612a73ef5db1101c#cc768023fedf29f597009604612a73ef5db1101c" }
+source = { git = "https://github.com/caugonnet/newton.git?rev=ef01669ad42b5de3fdae95ff9a1a5b25a00710a7#ef01669ad42b5de3fdae95ff9a1a5b25a00710a7" }
 dependencies = [
     { name = "warp-lang" },
 ]
