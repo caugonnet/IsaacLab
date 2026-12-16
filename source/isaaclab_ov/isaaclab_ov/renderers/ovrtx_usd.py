@@ -8,18 +8,18 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from pxr import Sdf, Usd
 
-from isaaclab.renderers._rtx_renderer_cfg import _RTX_MINIMAL_MODE_ATTR, _RTX_RENDER_MODE_ATTR, _resolve_rtx_render_mode
+from isaaclab.renderers.rtx_renderer_cfg import RTX_MINIMAL_MODE_ATTR, RTX_RENDER_MODE_ATTR, resolve_rtx_render_mode
 
 from .ovrtx_renderer_cfg import RtxRenderMode
 
 if TYPE_CHECKING:
-    from isaaclab.renderers.camera_render_spec import CameraRenderSpec
+    from isaaclab.renderers.sensor_render_spec import SensorRenderSpec
 
     from .ovrtx_renderer import OVRTXCameraRenderData, OVRTXRenderProduct
 
@@ -121,7 +121,7 @@ def render_var_prim_paths_by_source(render_scope_name: str) -> Mapping[str, str]
 
 
 def build_render_product_as_string(
-    spec: CameraRenderSpec,
+    spec: SensorRenderSpec,
     render_data: OVRTXCameraRenderData,
     *,
     device_id: int,
@@ -146,7 +146,7 @@ def build_render_product_as_string(
     """
     data_types = list(spec.cfg.data_types)
     render_var_configs = get_render_var_configs(data_types, render_data.render_scope_name)
-    render_mode, minimal_mode = _resolve_rtx_render_mode(spec.cfg.render_settings, data_types)
+    render_mode, minimal_mode = resolve_rtx_render_mode(spec.cfg.render_settings, data_types)
 
     background_color = spec.cfg.background_color
     if background_color is None:
@@ -224,7 +224,7 @@ def Scope "{render_data.render_scope_name}"
     for product in render_data.products:
         prim = stage.GetPrimAtPath(product.path)
         for name, (type_name, value) in spec.cfg.render_settings.items():
-            if name in (_RTX_RENDER_MODE_ATTR, _RTX_MINIMAL_MODE_ATTR):
+            if name in (RTX_RENDER_MODE_ATTR, RTX_MINIMAL_MODE_ATTR):
                 continue
             prim.CreateAttribute(name, getattr(Sdf.ValueTypeNames, type_name)).Set(value)
     return stage.GetRootLayer().ExportToString()
@@ -233,35 +233,42 @@ def Scope "{render_data.render_scope_name}"
 def build_lidar_render_product_as_string(
     *,
     render_scope_name: str,
-    lidar_path: str,
+    source_lidar_path: str,
+    products: Sequence[OVRTXRenderProduct],
     device_id: int,
 ) -> str:
-    """Build a lidar render-product layer that targets one sensor.
+    """Build a lidar render-product layer for one or more environment ranges.
 
-    The product has no resolution and no camera render mode. Multi-environment rendering rewrites
-    the camera relationship to every lidar path, in environment order, after the layer is loaded.
-    The initial relationship names the source lidar, which exists in the trimmed stage.
+    The products have no resolution and no camera render mode. They share one point-cloud
+    variable. Every product names the source lidar, which exists in the trimmed stage. After the
+    layer is loaded, the first product's relationship is replaced with its own lidars. Each later
+    product starts with the source lidar and then lists its own lidars, in environment order.
 
     Args:
-        render_scope_name: Root scope containing the render product and its point-cloud variable.
-        lidar_path: Absolute path of the source lidar prim.
-        device_id: CUDA device index the product is pinned to.
+        render_scope_name: Root scope containing the render products and the point-cloud variable.
+        source_lidar_path: Absolute path of the source lidar prim. Every product names it.
+        products: Render products in environment order. Each has a ``path``.
+        device_id: CUDA device index the products are pinned to.
 
     Returns:
-        USDA text for the lidar render product.
+        USDA text for the lidar render products.
     """
     point_cloud = f"/{render_scope_name}/Vars/PointCloud"
+    product_blocks = "\n\n".join(
+        f'''    def RenderProduct "{Sdf.Path(product.path).name}"
+    {{
+        rel camera = [<{source_lidar_path}>]
+        uint[] deviceIds = [{device_id}]
+        rel orderedVars = [<{point_cloud}>]
+    }}'''
+        for product in products
+    )
     return f'''#usda 1.0
 (defaultPrim = "{render_scope_name}")
 
 def Scope "{render_scope_name}"
 {{
-    def RenderProduct "RenderProduct"
-    {{
-        rel camera = [<{lidar_path}>]
-        uint[] deviceIds = [{device_id}]
-        rel orderedVars = [<{point_cloud}>]
-    }}
+{product_blocks}
 
     def "Vars"
     {{

@@ -35,17 +35,19 @@ _DEPRECATED_RENDERER_FIELD_DEFAULTS: dict = {
 class ExposureCfg:
     """Camera exposure.
 
-    OVRTX applies the exposure authored on the camera prim to every color output of the camera.
-    The Newton Warp renderer applies no exposure, so it ignores this setting.
+    OVRTX applies the exposure authored on the camera prim to every color output of the camera. Newton renderers
+    scale scene-authored dome and distant lights by RTX's default exposure (1/1250), or not at all when the camera
+    prim has neutral exposure, and read no other authored exposure. They never scale their own fallback light. Color
+    cameras sharing a Newton renderer need one exposure.
     """
 
     mode: Literal["default", "neutral"] = "default"
     """Exposure behavior. Defaults to ``"default"``.
 
-    - ``"default"``: keep the exposure authored on the camera prim, or the renderer's own default.
+    - ``"default"``: keep the exposure authored on the camera prim, or the renderer's own default. Newton renderers
+      apply RTX's default exposure to scene-authored lights unless the prim is already neutral.
     - ``"neutral"``: disable automatic exposure and author unit exposure on the camera prims, so color outputs keep
-      the scene's linear radiance. Image processors that apply their own exposure, such as PPISP, require it on
-      OVRTX.
+      the scene's linear radiance. Image processors that apply their own exposure, such as PPISP, require it.
     """
 
 
@@ -133,7 +135,9 @@ class CameraCfg(SensorBaseCfg):
 
     If True, the latest camera pose is updated in the camera's data which will slow down performance
     due to the use of :class:`FrameView`.
-    If False, the pose of the camera during initialization is returned.
+    If False, the pose is read at initialization and the first capture after a reset, including
+    changes made by reset events. Explicit pose setters take effect immediately and are preserved
+    at that capture. Parent motion between resets is not tracked in the camera data.
     """
 
     semantic_filter: str | list[str] = "*:*"
@@ -242,8 +246,8 @@ class CameraCfg(SensorBaseCfg):
     """
 
     exposure: ExposureCfg = ExposureCfg()
-    """Camera exposure, authored on the camera prims before the scene is cloned. Defaults to the renderer's
-    exposure."""
+    """Camera exposure, authored on the camera prims before the scene is cloned and applied by Newton renderers to
+    scene-authored lights. Defaults to the renderer's exposure."""
 
     def __post_init__(self):
         self._forward_deprecated_renderer_fields()
@@ -277,7 +281,19 @@ class CameraCfg(SensorBaseCfg):
             setattr(self, field_name, default)
 
     def validate_config(self) -> None:
-        """Validate the processors and the requested data types against the selected renderer contract."""
+        """Validate the form of the render settings, and the processors and data types against the renderer contract."""
+        for name, setting in self.render_settings.items():
+            if not (isinstance(setting, (tuple, list)) and len(setting) == 2 and isinstance(setting[0], str)):
+                # a shell that strips the inner quotes of a command-line override leaves the pair as a string
+                hint = (
+                    " In a command-line override, quote the type name: \"...=['Int',100]\"."
+                    if isinstance(setting, str)
+                    else ""
+                )
+                raise ValueError(
+                    f"Camera render setting {name!r} must be a pair of a USD type name and a value, such as"
+                    f" ('Int', 100), not {setting!r}.{hint}"
+                )
         for processor_cfg in self.tensor_processors:
             # Import strings become callable lazily; any other string fails only at the first capture.
             if not callable(processor_cfg.func):
@@ -302,7 +318,7 @@ class CameraCfg(SensorBaseCfg):
                     " producer comes first, or select a renderer that supports the input."
                 )
             produced.update(processor_cfg.outputs)
-        unsupported = sorted(set(_render_data_types(self)) - supported)
+        unsupported = sorted(set(render_data_types(self)) - supported)
         if unsupported:
             raise ValueError(
                 f"Renderer {type(self.renderer_cfg).__name__} only supports data types {sorted(supported)}, "
@@ -311,7 +327,7 @@ class CameraCfg(SensorBaseCfg):
             )
 
 
-def _render_data_types(cfg: CameraCfg) -> list[str]:
+def render_data_types(cfg: CameraCfg) -> list[str]:
     """Return the data types that no processor produces and the inputs that no earlier processor produces."""
     produced, inputs = set(), []
     for processor_cfg in cfg.tensor_processors:

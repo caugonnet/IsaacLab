@@ -55,7 +55,7 @@ from isaaclab.visualizers.camera_follower import CameraFollower
 from isaaclab.visualizers.visualizer_cfg import PerspectiveCameraCfg, TrackingCameraCfg, WindowCfg
 
 from isaaclab_visualizers.desktop_entry import write_desktop_entry
-from isaaclab_visualizers.lidar_points import frame_visualizer_closeup, scene_has_lidar, sync_lidar_hits
+from isaaclab_visualizers.lidar_points import scene_has_lidar, sync_lidar_hits
 from isaaclab_visualizers.newton.newton_overlay_meshes import OverlayMeshPublisher
 from isaaclab_visualizers.newton.newton_visualization_markers import render_newton_visualization_markers
 
@@ -819,6 +819,8 @@ class NewtonVisualizerBase(BaseVisualizer):
         self._runtime_headless = cfg.headless
         self._last_present_time = -math.inf
         self._last_render_step = -1
+        self._last_render_generation = -1
+        self._presented_capture_count = -1
         self._borrowing_view = False
         self._pending_mesh_submissions: dict[str, dict[str, Any]] = {}
         self._camera_keys_enabled = True
@@ -881,6 +883,7 @@ class NewtonVisualizerBase(BaseVisualizer):
                     "gravity": sim.cfg.gravity,
                 },
                 window_cfg=self.cfg.window,
+                legacy_gui=True,  # Isaac Lab draws its own sidebar; Newton's docked workspace skips it.
             )  # fmt: skip
         self._viewer.marker_groups = sim.vis_marker_registry.get_groups().values()
         self._viewer._view_controls = self._draw_streaming_view_controls
@@ -1874,9 +1877,17 @@ class NewtonVisualizerBase(BaseVisualizer):
 
     def _log_streaming_image(self) -> None:
         """Present sensor pixels directly; paused rendering retains the last displayed image."""
-        composite = self.current_image_view.frame.data
+        view = self.current_image_view
+        composite = view.frame.data
         if composite is None or not self._viewer.is_paused():
-            composite = self.current_image_view.read(self._sim.get_physics_step_count())
+            generation = self._sim.render_generation
+            if view.camera is not None and generation != self._last_render_generation:
+                # A render without a physics step, as in a render-only loop, can still bring new sensor data.
+                view.invalidate()
+            self._last_render_generation = generation
+            composite = view.read(self._sim.get_physics_step_count())
+            if view.camera is not None:
+                self._presented_capture_count = view.camera._capture_count
         if composite is not None:
             self._viewer.log_image("Streaming View", composite, fullscreen=True)
 
@@ -2049,7 +2060,6 @@ class NewtonGLVisualizer(NewtonVisualizerBase):
                 self._sensor_tiles[view] = camera.num_instances
                 if self.cfg.view is None and not isinstance(self.cfg.streaming_envs, list) and view.cfg.envs == (0,):
                     view.cfg.envs = tuple(range(min(DEFAULT_TILED_ENVS, camera.num_instances)))
-        frame_visualizer_closeup(self, cameras)
         self._select_camera(0)
         if self.cfg.enable_markers and self.rtx_view_index is not None:
             # OVRTX draws markers as stage prims; the viewer camera's renderer shares the registry's groups.
@@ -2133,6 +2143,7 @@ class NewtonGLVisualizer(NewtonVisualizerBase):
             if self.current_image_view.camera is not None:
                 self._navigate_scene_camera()
                 self._refresh_rtx_markers()
+                self._refresh_live_rtx_view()
                 self._refresh_paused_rtx_view(self._log_rtx_overlays())
                 self._log_streaming_image()
             elif not viewer.is_paused():
@@ -2227,6 +2238,15 @@ class NewtonGLVisualizer(NewtonVisualizerBase):
             if view.camera is not None:
                 view.camera._invalidate_buffers()
                 view.invalidate()
+
+    def _refresh_live_rtx_view(self) -> None:
+        """Render this window's OVRTX viewer camera for each presented frame; the scene owns every other sensor."""
+        if not self.rtx_rendering or self._viewer.is_paused() or self.is_training_paused():
+            return
+        view = self.current_image_view
+        if view.camera._capture_count == self._presented_capture_count:  # the scene did not capture it since
+            view.camera._invalidate_buffers()
+        view.invalidate()
 
     def _refresh_paused_rtx_view(self, arrows_changed: bool) -> None:
         """Render the OVRTX camera again while the simulation is paused, which does not render it by itself.
@@ -2488,7 +2508,7 @@ class NewtonGLVisualizer(NewtonVisualizerBase):
 
                 if data.pos_w is not None:
                     positions = data.pos_w.torch
-                elif self.physics_backend in ("physx", "isaacsim_physx"):
+                elif self.physics_backend == "physx":
                     # PhysX exposes body-major poses even when pose tracking is disabled.
                     poses = wp.to_torch(sensor.body_physx_view.get_transforms())
                     positions = poses.view(forces.shape[1], forces.shape[0], 7).transpose(0, 1)[..., :3]

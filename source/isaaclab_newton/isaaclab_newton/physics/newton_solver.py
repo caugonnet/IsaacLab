@@ -26,8 +26,13 @@ def tasks_enabled(what: str, device: wp.DeviceLike = None) -> bool:
     """Whether ``what`` is listed in ``ISAACLAB_TASK_GROUPS`` (comma-separated, or ``all``) and the device is
     recording a graph: the parts of the step that are then recorded as tasks of a :class:`warp.ScopedTaskGroup`."""
     wanted = os.environ.get("ISAACLAB_TASK_GROUPS", "").split(",")
+    if (what not in wanted and "all" not in wanted) or not hasattr(wp, "ScopedTaskGroup"):
+        return False
     device = wp.get_device(device)
-    return (what in wanted or "all" in wanted) and device.is_cuda and device.stream.is_capturing
+    if not device.is_cuda or not device.stream.is_capturing:
+        return False
+    graph = wp.capture_get_graph(stream=device.stream)
+    return graph is None or not graph.apic
 
 
 def solver_kwargs(solver_cls: type, cfg: Any, mode: wp.DeterministicMode) -> dict:
@@ -140,18 +145,20 @@ class NewtonSolver:
         return mode
 
     @classmethod
-    def shares_materials(cls, cfg: NewtonSolverCfg) -> bool:
-        """Whether contacts read one material table shared by all environments instead of per-shape values."""
-        return False
-
-    @classmethod
     def coupling_error(cls, cfg: NewtonSolverCfg, in_place: bool) -> str | None:
         """Why the solver cannot run as a coupled-solver entry (stepping in place or not), or ``None``."""
         return None
 
     # ----- Construction -----
 
-    def __init__(self, cfg: NewtonSolverCfg, model: Model, mode: wp.DeterministicMode, env_template: str | None = None):
+    def __init__(
+        self,
+        cfg: NewtonSolverCfg,
+        model: Model,
+        mode: wp.DeterministicMode,
+        env_template: str | None = None,
+        collision_args: dict[str, Any] | None = None,
+    ) -> None:
         """Build Newton's solver.
 
         Args:
@@ -159,9 +166,12 @@ class NewtonSolver:
             model: Model, or coupled-entry model view, the solver advances.
             mode: Warp determinism mode.
             env_template: Environment path template of the clone plan, e.g. ``"/World/envs/env_{}"``.
+            collision_args: :class:`~newton.CollisionPipeline` arguments, for solvers that own their pipeline.
         """
         self.cfg = cfg
         """Solver configuration."""
+        self.collision_args = collision_args or {}
+        """:class:`~newton.CollisionPipeline` arguments, for solvers that own their pipeline."""
         self.native: SolverBase = self.build(model, mode, env_template)
         """Newton's solver."""
 
@@ -193,7 +203,7 @@ class NewtonSolver:
     # ----- Contacts -----
 
     def uses_collision_pipeline(self) -> bool:
-        """Whether contacts come from Newton's :class:`~newton.CollisionPipeline` instead of the solver."""
+        """Whether the backend runs Newton's :class:`~newton.CollisionPipeline` and passes its contacts in."""
         return True
 
     def create_collision_pipeline(self, **kwargs) -> CollisionPipeline:
@@ -225,6 +235,9 @@ class NewtonSolver:
         observables: SolverBase.Observables | None = None,
     ) -> None:
         """Advance one substep of ``dt`` [s]."""
+        if self.native.collision_pipeline is not None:
+            # A solver that owns its pipeline detects into its own contacts.
+            contacts = None
         if observables is None:
             self.native.step(state_in, state_out, control, contacts, dt)
         else:
@@ -264,9 +277,8 @@ class NewtonSolver:
         """Update body state from the joint coordinates of the masked articulations; ``None`` selects everything."""
         eval_fk(self.native.model, state.joint_q, state.joint_qd, state, fk_mask)
 
-    def check_step(self, captured: bool, debug: bool) -> None:
-        """Raise asynchronous solver failures after a step launch (``captured``: a CUDA graph replay), and log
-        diagnostics when ``debug`` is set."""
+    def check_step(self) -> None:
+        """Raise mandatory asynchronous solver failures after completed work."""
 
     # ----- Consumers -----
 
